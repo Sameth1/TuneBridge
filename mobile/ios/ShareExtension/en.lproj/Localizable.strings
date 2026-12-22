@@ -1,4 +1,11 @@
 /* Share extension. */
 "share.preparing" = "Finding the song…";
 "share.noLink" = "No music link was found in what you shared.";
+"share.notFound" = "This song could not be found. Share a song or album from Apple Music, Spotify, YouTube Music, YouTube, Deezer or SoundCloud.";
+"share.offline" = "No connection. Check your internet and try again.";
+"share.retry" = "Try again";
+"share.send" = "Share link";
+"share.copy" = "Copy link";
+"share.copied" = "Copied";
+"share.single" = "Or copy the link for one app";
 "share.close" = "Done";

@@ -2,9 +2,9 @@
 
 **Share a song once. Let friends open it in the music app they use.**
 
-TuneBridge turns a track URL from Apple Music, Spotify, YouTube Music, Deezer, or SoundCloud into one shareable page. The recipient chooses a service. When TuneBridge can identify the same recording with sufficient confidence, the button points to the **track itself**; otherwise it is clearly labeled as a search link. The interface is in English by default, with a Turkish option in the header; the choice is remembered in the browser.
+TuneBridge turns a track URL from Apple Music, Spotify, YouTube Music, Deezer, or SoundCloud into one shareable page. The recipient chooses a service. When TuneBridge can identify the same recording with sufficient confidence, the button points to the **track itself**; otherwise it is clearly labeled as a search link. The interface follows the device's language (English or Turkish), and the header switches it; the choice is remembered in the browser.
 
-> **Status:** Working web app deployed on Vercel, plus Android and iOS apps in `mobile/` (Capacitor). The Android app builds here; the iOS app and its Share Extension need a Mac with Xcode and have not been device-tested yet.
+> **Status:** Working web app deployed on Vercel, plus Android and iOS apps in `mobile/` (Capacitor). CI builds both apps; the iOS app and its Share Extension have not been tested on a device yet.
 
 ## Why it exists
 
@@ -42,7 +42,7 @@ Catalog coverage varies by track and country. A search button is a deliberate re
 5. **Search the remaining catalogs.** Apple (iTunes Search, then title-only search, then Apple Music's own search page with each song's length read from its page, which iTunes' ~20 requests/minute limit does not reach, then ListenBrainz ids), Deezer (by ISRC, then plain search, then the title alone), YouTube Music (songs only, falling back to official YouTube uploads), SoundCloud (tracks with an ISRC, UPC or paid streaming, or the artist's own account) and Spotify (Web API with credentials; otherwise ListenBrainz ids, then each credited artist's top tracks and the album's track list from Spotify's embed pages, found through the Spotify ids MusicBrainz links to the artist and the release) are searched. A versioned name ("Belki (Akustik)") is searched with its version words. The same recording under a transliterated name ("Tamally Maak" / "Tamly Maak") counts as exact when only vowels or doubled letters differ and the length agrees within 2 s. Official YouTube uploads are Topic uploads, the artist's own verified channel (up to 90 s longer than the track for a music video), and verified label channels (plain "Artist - Title" uploads within 20 s). A remaster label does not block a match: it is the same performance. A candidate must agree on track title/version and artist, plus a close duration (≤ 6 s) or matching ISRC. Live, remix, acoustic, cover and other version labels are checked to reduce false matches. When the ISRC is known, Deezer and Spotify are looked up by ISRC directly. For a music-video source, a title and artist match is accepted only when every such catalog result is the same recording.
 6. **Fall back to the closest match.** Names often differ between platforms ("Nour El Ein | Official Music Video - HD Version | عمرو دياب - نور العين" on YouTube, "Nour El Ain" elsewhere). Every source title is broken into plain name variants (label words such as *Official Video*, *HD*, *Lyrics* dropped, "Artist - Title" and "a | b" parts separated), YouTube videos are read through YouTube Music's own song data, and every variant is searched. When no candidate passes the exact rules, candidates are scored on name similarity (spelling-tolerant), artist, duration and cover art; the best one scoring ≥ 0.78 is returned as a **closest match** that names the song it found. Different versions (live, remix, acoustic…) never qualify.
 6a. **Identify uploads and performances.** A YouTube video uploaded by someone other than the artist ("EZHEL-Başa Bela(sözleri lyrics)" on a lyrics channel) does not name the artist in its channel. Its title is cleaned (hashtags, *Official Audio*, *sözleri*, *Prod.* credits dropped) and searched on Deezer, then with fewer and fewer words, until a release appears whose artist and name the title contains (`identify.js`). That release, with its ISRC, is what the other platforms are matched against. If the upload is another version of it (remix, live, sped up, bass boosted, a loop, or more than 15 s shorter or longer), every other platform shows the original as the closest match and the page names the upload's version ("Başa Bela (Vedat Unal Remix)"). The uploader's channel name never goes into a search. An artist's own video that no catalog recognises by its name (a TV or stage performance, "'Dynamite' @ America's Got Talent") is identified the same way: "@ <show>" marks a live take, quoted names are searched first, and another live recording of the song is only the closest match unless it names the same show.
-7. **Label the result.** Verified URLs are shown as **“Open the song”**, closest matches as **“Closest match: <title — artist>”**, and platforms with nothing close enough as **“Search on platform”**. The API reports this per platform as `match: "exact" | "close" | "search"`.
+7. **Label the result.** Verified URLs are shown with an **Open** button, closest matches as **“Closest match: <title — artist>”**, and platforms with nothing close enough with a **Search** button. The API reports this per platform as `match: "exact" | "close" | "search"`.
 
 This is a conservative matching system, not an audio fingerprinting service. Catalog records can be incomplete, and two releases can share metadata or artwork. The app does not stream music or start playback through a service API; opening a direct link hands control to that platform. YouTube Music has no separate song page, so its direct link is a watch URL, and the YouTube Music app may start playing it on open.
 
@@ -57,10 +57,10 @@ An album link is read for its title, artist, track count, year and first tracks.
 Nobody needs an account, and the recipient needs nothing installed.
 
 - **Android (Chrome, Edge, Samsung Internet):** the site is an installable web app. After *Add to home screen* (the button in the header, or the browser menu), **TuneBridge appears in the phone's Share menu**. Sharing a song from Spotify, Apple Music, YouTube or any other app opens `/share`, which finds the link in the shared text, drops tracking parameters (`si`, `utm_*` …) and shows the TuneBridge page to send on.
-- **iPhone:** Safari does not let web apps join the Share menu. Two options: a Shortcuts shortcut with *Show in Share Sheet* on that opens `https://<your-domain>/share?url=` + *Shortcut Input* (no App Store needed), or the native Share Extension in `mobile/ios/ShareExtension` (needs an Apple Developer account to distribute).
-- **A plain Spotify/Apple/YouTube link received in WhatsApp or similar:** tapping it always opens that platform — the phone decides, and no website or app can take over another service's links. Instead, long-press the link and share it to TuneBridge (Android, or the iPhone shortcut), or copy it and use **Paste a copied link** on the home page. The recipient's remembered app is listed first and highlighted.
-- **Search history (opt-in):** *Save my searches on this device* keeps the last 12 lookups in that browser only; turning it off deletes them. *Search new song* clears the link field for the next paste.
-- **Recipient:** opens the shared link in any browser and taps their app. With *Open links in the app I pick next time* ticked, later TuneBridge links open straight in that app after a short “Opening in Spotify…” notice with a *Choose another app* button. The choice is kept only in that browser.
+- **iPhone:** Safari does not let web apps join the Share menu. Two options: a Shortcuts shortcut with *Show in Share Sheet* on that opens `https://<your-domain>/share?url=` + *Shortcut Input* (no App Store needed), or the native Share Extension in `mobile/ios/ShareExtension` (included in the iOS app).
+- **A plain Spotify/Apple/YouTube link received in WhatsApp or similar:** tapping it always opens that platform — the phone decides, and no website or app can take over another service's links. Instead, long-press the link and share it to TuneBridge (Android, or the iPhone shortcut), or copy it and use **Paste** on the home page. The recipient's remembered app is listed first and highlighted.
+- **Search history (opt-in):** *Recent searches* keeps the last 12 lookups in that browser only; turning it off deletes them. *New song* clears the link field for the next paste.
+- **Recipient:** opens the shared link in any browser and taps their app. With *Remember my app* on, later TuneBridge links open straight in that app after a short “Opening in Spotify…” notice with a *Choose another* button. The choice is kept only in that browser.
 
 ## Quick start
 
@@ -94,6 +94,7 @@ All variables are server-side environment variables. Never put Spotify credentia
 | `SPOTIFY_CLIENT_SECRET` | No | Server-only Spotify client secret. |
 | `ODESLI_API_KEY` | No | Odesli API key. Odesli's keyless public API has been retired, so Odesli is skipped without a key. |
 | `APPLE_MUSIC_TEAM_ID`, `APPLE_MUSIC_KEY_ID`, `APPLE_MUSIC_PRIVATE_KEY` | No | Apple Music API (MusicKit key from a paid Apple Developer Program membership). Enables exact ISRC lookups and avoids the iTunes Search API's ~20 requests/minute limit. The private key is the `.p8` file contents; `\n` escapes are accepted. |
+| `APPLE_TEAM_ID` | For the iOS app | Publishes the app-site association so TuneBridge links open in the installed iPhone app. Falls back to `APPLE_MUSIC_TEAM_ID`. |
 | `SOUNDCLOUD_CLIENT_ID` | No | Fixed SoundCloud api-v2 client ID; otherwise it is read from SoundCloud's web player. |
 
 For a local PowerShell session, for example:
@@ -111,7 +112,7 @@ Spotify credentials improve possible direct Spotify matches but are **not requir
 | --- | --- |
 | `GET /` | Main web UI. |
 | `GET /share?url=…` or `?text=…` | Web Share Target entry of the installed app; forwards to `/s`. |
-| `GET /s?url=<encoded-track-url>` | Share page. Server injects Open Graph title, artist, artwork, and canonical URL when metadata resolves. |
+| `GET /s?url=<encoded-track-url>` | Share page. Link-preview crawlers get Open Graph title, artist, artwork, and canonical URL; browsers get the page at once and resolve the song themselves. |
 | `GET /api/check?url=<encoded-track-url>` | Validates a supported track URL. |
 | `GET /api/resolve?url=<encoded-track-url>&country=tr` | Returns song metadata and destination links. `country` is a two-letter catalog code; default is `us`. |
 
@@ -125,7 +126,7 @@ Each item in `platforms` contains `id`, `name`, `url`, and `exact`. **`exact: tr
 
 To send a TuneBridge URL to another person, deploy the Node server on a publicly reachable **HTTPS** origin, set `PUBLIC_BASE_URL` to that origin, and use that address for generated `/s` links. A GitHub repository by itself does not host this server. The app makes outbound requests to music catalogs, MusicBrainz, and image CDNs, so the host needs network access. Protect a public instance with appropriate request limits and monitoring before promoting it widely.
 
-The in-memory resolution cache lasts up to one hour; artistless results expire after 15 seconds so a temporary upstream failure can recover quickly. It is cleared when the process restarts.
+The in-memory resolution cache lasts up to one hour, as does the CDN's copy of a complete `/api/resolve` answer (five minutes when a platform is missing); artistless results expire after 15 seconds so a temporary upstream failure can recover quickly. It is cleared when the process restarts.
 
 ## Android and iOS apps
 
@@ -166,7 +167,7 @@ TuneBridge is an independent project and is not affiliated with the music platfo
 
 ## Localization
 
-The web UI is English by default with a Turkish switch; strings live in `public/i18n.js`. The apps show the same page, so they share those strings. The iOS Share Extension's own few strings are in `mobile/ios/ShareExtension/en.lproj` (development language) and `tr.lproj`, and both apps declare English and Turkish.
+The web UI follows the device language (English or Turkish) with a switch in the header; strings live in `public/i18n.js`. The apps show the same page, so they share those strings. The iOS Share Extension's own few strings are in `mobile/ios/ShareExtension/en.lproj` (development language) and `tr.lproj`, and both apps declare English and Turkish.
 
 ## Credits
 

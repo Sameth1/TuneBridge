@@ -2,8 +2,9 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#0b0c12">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0d0b12">
+  <meta name="color-scheme" content="dark">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" type="image/svg+xml" href="/icons/app.svg">
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
@@ -15,58 +16,90 @@
   <script src="/config.js"></script>
   <script type="module" src="/app.js"></script>
 </head>
-<body>
-  <div class="glow glow-one"></div><div class="glow glow-two"></div>
+<body data-view="home">
   <header class="site-header">
-    <a class="brand" href="/" aria-label="TuneBridge home" data-i18n-aria="homeLabel"><span class="brand-icon">↗</span> Tune<span>Bridge</span></a>
+    <a class="brand" href="/" aria-label="TuneBridge home" data-i18n-aria="homeLabel"><img src="/icons/app.svg" alt="" width="32" height="32">TuneBridge</a>
     <div class="header-end">
-      <span class="header-note" data-i18n="headerNote">The shared address for music</span>
-      <div class="language-switch" role="group" aria-label="Language" data-i18n-aria="languageLabel">
-        <button type="button" data-lang="en" aria-pressed="true" lang="en">EN</button>
-        <button type="button" data-lang="tr" aria-pressed="false" lang="tr">TR</button>
-      </div>
       <button type="button" id="install-button" class="install-button" data-i18n="install" hidden>Add to home screen</button>
+      <div class="language-switch" role="group" aria-label="Language" data-i18n-aria="languageLabel">
+        <button type="button" data-lang="en" aria-pressed="true" lang="en" aria-label="English">EN</button>
+        <button type="button" data-lang="tr" aria-pressed="false" lang="tr" aria-label="Türkçe">TR</button>
+      </div>
     </div>
   </header>
   <main>
     <section class="hero" id="hero">
-      <div class="eyebrow"><span class="eyebrow-dot"></span> <span data-i18n="eyebrow">NO MORE PLATFORM WALLS</span></div>
-      <h1 data-i18n-html="headline">One song.<br><em>Everyone’s</em> app.</h1>
-      <p class="intro" data-i18n="intro">Share from Apple Music, and your friend opens it on Spotify. No searching again, no retyping a title written in another alphabet.</p>
-      <form id="link-form" class="link-form">
-        <label for="music-url" data-i18n="inputLabel">Paste a song or album link</label>
-        <div class="input-wrap"><span class="input-icon">↗</span><input id="music-url" type="url" inputmode="url" autocomplete="url" spellcheck="false" placeholder="https://music.apple.com/…" required><button type="submit" id="submit-button" data-i18n-html="submit">Create link <span>→</span></button></div>
-        <button type="button" id="paste-button" class="paste-button" data-i18n="paste" hidden>Paste a copied link</button>
-        <p class="input-hint" data-i18n="inputHint">Songs and albums from Apple Music, Spotify, YouTube Music, YouTube, Deezer and SoundCloud</p>
-      </form>
-      <div id="form-error" class="error" role="alert" hidden></div>
-      <section class="history" aria-labelledby="history-title">
-        <div class="history-head">
-          <h2 id="history-title" data-i18n="historyTitle">Recent searches</h2>
-          <label class="history-toggle"><span data-i18n="historyToggle">Save my searches on this device</span><input type="checkbox" id="history-enabled" role="switch"></label>
-        </div>
-        <p class="history-note" data-i18n="historyNote">Kept only in this browser.</p>
-        <ol id="history-list" class="history-list" hidden></ol>
-        <div id="history-actions" class="history-actions" hidden>
-          <button type="button" id="history-select" data-i18n="historySelect">Select</button>
-          <button type="button" id="history-delete-selected" class="danger" hidden disabled></button>
-          <button type="button" id="history-delete-all" class="danger" data-i18n="historyDeleteAll" hidden>Delete all</button>
-          <button type="button" id="history-done" data-i18n="historyDone" hidden>Done</button>
-        </div>
-      </section>
-      <div class="flow"><span>01 <b data-i18n="step1">Add the link</b></span><i></i><span>02 <b data-i18n="step2">Share one link</b></span><i></i><span>03 <b data-i18n="step3">Friends open it in their own app</b></span></div>
+      <div class="pitch">
+        <h1 data-i18n-html="headline">One song.<br><em>Everyone’s app.</em></h1>
+        <p class="intro" data-i18n="intro">Send one link. Your friends open the song in the music app they already use.</p>
+      </div>
+      <div class="tool">
+        <form id="link-form" class="link-form" novalidate>
+          <label for="music-url" data-i18n="inputLabel">Song or album link</label>
+          <div class="field">
+            <input id="music-url" type="text" inputmode="url" enterkeyhint="go" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://" aria-describedby="input-hint form-error">
+            <button type="button" id="paste-button" class="paste-button" data-i18n="paste" hidden>Paste</button>
+          </div>
+          <div id="form-error" class="error" role="alert" hidden></div>
+          <button type="submit" id="submit-button" class="button primary" data-i18n="submit">Create link</button>
+          <div class="services">
+            <span class="service-icons" aria-hidden="true"><img src="/icons/apple.svg" alt=""><img src="/icons/spotify.svg" alt=""><img src="/icons/youtubeMusic.svg" alt=""><img src="/icons/youtube.svg" alt=""><img src="/icons/deezer.svg" alt=""><img src="/icons/soundcloud.svg" alt=""></span>
+            <p id="input-hint" data-i18n="inputHint">Works with Apple Music, Spotify, YouTube Music, YouTube, Deezer and SoundCloud.</p>
+          </div>
+        </form>
+        <section class="history" aria-labelledby="history-title">
+          <label class="switch-row">
+            <span><b id="history-title" data-i18n="historyTitle">Recent searches</b><small data-i18n="historyNote">Save them on this device only</small></span>
+            <input type="checkbox" id="history-enabled" role="switch">
+          </label>
+          <ol id="history-list" class="history-list" hidden></ol>
+          <div id="history-actions" class="history-actions" hidden>
+            <button type="button" id="history-select" data-i18n="historySelect">Select</button>
+            <button type="button" id="history-delete-selected" class="danger" hidden disabled></button>
+            <button type="button" id="history-delete-all" class="danger" data-i18n="historyDeleteAll" hidden>Delete all</button>
+            <button type="button" id="history-done" data-i18n="historyDone" hidden>Done</button>
+          </div>
+        </section>
+      </div>
+      <ol class="steps">
+        <li id="step-one" data-i18n="step1">Paste a link from any music app.</li>
+        <li data-i18n="step2">Send the TuneBridge link to anyone.</li>
+        <li data-i18n="step3">They pick their app and press play.</li>
+      </ol>
     </section>
+
+    <section id="loading" class="result loading" aria-live="polite" hidden>
+      <div class="song"><div class="artwork"></div><p id="loading-text" class="loading-text" data-i18n="submitting">Finding the song…</p></div>
+      <div class="listen" aria-hidden="true"><div class="platform-list"><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+    </section>
+
     <section id="result" class="result" hidden>
-      <div class="result-heading"><span class="eyebrow" data-i18n="readyToShare">READY TO SHARE</span></div>
-      <div class="song-card"><div id="artwork" class="artwork">♫</div><div class="song-meta"><span data-i18n="nowSharing">NOW SHARING</span><h2 id="song-title"></h2><p id="song-artist"></p><small id="song-album"></small><small id="song-duration"></small></div></div>
-      <div class="share-box"><div><span data-i18n="oneLink">ONE LINK, EVERY PLATFORM</span><p id="share-url"></p></div><button id="copy-button" type="button" data-i18n="copy">Copy link</button><button id="native-share-button" type="button" data-i18n="share" hidden>Share</button><button id="new-search-button" type="button" class="new-search-button" data-i18n="searchNew">Search new song</button></div>
-      <div class="platform-heading"><h3 data-i18n="listenQuestion">How do you want to listen?</h3><p data-i18n="listenHint">Exact matches first, then closest matches.</p></div>
-      <div id="auto-open" class="auto-open" hidden><span id="auto-open-text"></span><button type="button" id="auto-open-cancel" data-i18n="autoCancel">Choose another app</button></div>
-      <div id="platform-list" class="platform-list"></div>
-      <label class="remember"><input type="checkbox" id="remember-choice"> <span data-i18n="rememberChoice">Open links in the app I pick next time</span></label>
-      <p class="result-note" data-i18n="resultNote">“Open the song” is the same recording; just press play. “Closest match” is the most similar song we found when names differ between platforms — check the name shown. “Search on platform” opens a search when nothing close enough was found.</p>
+      <div id="backdrop" class="backdrop" aria-hidden="true"></div>
+      <button id="new-search-button" type="button" class="back-button" data-i18n="searchNew">New song</button>
+      <div class="song">
+        <div id="artwork" class="artwork"></div>
+        <h2 id="song-title" tabindex="-1"></h2>
+        <p id="song-artist" class="song-artist"></p>
+        <p id="song-details" class="song-details"></p>
+      </div>
+      <div id="share-actions" class="share-actions">
+        <button id="native-share-button" class="button primary" type="button" data-i18n="share" hidden>Share link</button>
+        <button id="copy-button" class="button" type="button" data-i18n="copy">Copy link</button>
+        <input id="share-url" class="share-url" type="text" readonly hidden aria-label="Copy link" data-i18n-aria="copy">
+        <div id="copy-error" class="error" role="alert" hidden></div>
+      </div>
+      <div class="listen">
+        <h3 data-i18n="listenQuestion">Where do you want to listen?</h3>
+        <div id="auto-open" class="auto-open" role="status" hidden><span id="auto-open-text"></span><button type="button" id="auto-open-cancel" data-i18n="autoCancel">Choose another</button></div>
+        <div id="platform-list" class="platform-list"></div>
+        <p id="close-note" class="note" data-i18n="closeNote" hidden>Names can differ between services. Check the name before you play a closest match.</p>
+        <label class="switch-row remember"><span><b data-i18n="rememberChoice">Remember my app</b><small data-i18n="rememberNote">Links you receive open in the app you pick next</small></span><input type="checkbox" id="remember-choice" role="switch"></label>
+      </div>
     </section>
   </main>
-  <footer><span data-i18n="footerVersion">TuneBridge · First release</span><a href="/privacy.html" data-i18n="privacy">Privacy</a><span data-i18n="footerTagline">Music without borders.</span></footer>
+  <footer>
+    <nav><a href="/privacy.html" data-i18n="privacy">Privacy</a><a href="/support.html" data-i18n="support">Support</a></nav>
+    <p data-i18n="footerNote">TuneBridge is independent and not affiliated with the music services shown.</p>
+  </footer>
 </body>
 </html>
