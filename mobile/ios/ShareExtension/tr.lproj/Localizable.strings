@@ -1,4 +1,11 @@
 /* Paylaşım eklentisi. */
 "share.preparing" = "Şarkı aranıyor…";
 "share.noLink" = "Paylaştığın içerikte müzik bağlantısı bulunamadı.";
+"share.notFound" = "Bu şarkı bulunamadı. Apple Music, Spotify, YouTube Music, YouTube, Deezer veya SoundCloud’dan bir şarkı ya da albüm paylaş.";
+"share.offline" = "Bağlantı yok. İnternetini kontrol edip tekrar dene.";
+"share.retry" = "Tekrar dene";
+"share.send" = "Paylaş";
+"share.copy" = "Bağlantıyı kopyala";
+"share.copied" = "Kopyalandı";
+"share.single" = "Ya da tek uygulamanın bağlantısını kopyala";
 "share.close" = "Bitti";

@@ -1,12 +1,13 @@
 import { LANGUAGES, STRINGS } from './i18n.js';
-import { sharedLink } from './share.js';
+import { LANGUAGE_KEY, initialLanguage } from './language.js';
+import { sharedLink, typedLink, bridgeLink } from './share.js';
 
 const form = document.querySelector('#link-form');
 const input = document.querySelector('#music-url');
 const errorBox = document.querySelector('#form-error');
 const result = document.querySelector('#result');
-const submitButton = document.querySelector('#submit-button');
-const LANGUAGE_KEY = 'tunebridge-language';
+const loading = document.querySelector('#loading');
+const hero = document.querySelector('#hero');
 // In the mobile app the page runs locally, so the API and the shared links point at the public site.
 const CONFIG = window.TUNEBRIDGE || {};
 const API_BASE = (CONFIG.apiBase || '').replace(/\/$/, '');
@@ -18,6 +19,9 @@ const HISTORY_LIMIT = 12;
 const installButton = document.querySelector('#install-button');
 const rememberChoice = document.querySelector('#remember-choice');
 const autoOpen = document.querySelector('#auto-open');
+// Native share sheet, clipboard and haptics inside the mobile app; web views do not all offer the browser versions.
+const native = (CONFIG.app && window.Capacitor?.Plugins) || {};
+const REQUEST_TIMEOUT = 40_000;
 
 let language = 'en';
 let lastResult = null;
@@ -32,13 +36,10 @@ const storage = {
   remove(key) { try { localStorage.removeItem(key); } catch { /* keep going without it */ } }
 };
 
-function storedLanguage() { return storage.get(LANGUAGE_KEY); }
-
 const t = key => STRINGS[language][key];
 
 function applyLanguage(next) {
   language = LANGUAGES.includes(next) ? next : 'en';
-  storage.set(LANGUAGE_KEY, language);
   document.documentElement.lang = language;
   document.querySelector('meta[name="description"]').content = t('metaDescription');
   for (const element of document.querySelectorAll('[data-i18n]')) element.textContent = t(element.dataset.i18n);
@@ -46,16 +47,13 @@ function applyLanguage(next) {
   for (const element of document.querySelectorAll('[data-i18n-html]')) element.innerHTML = t(element.dataset.i18nHtml);
   for (const element of document.querySelectorAll('[data-i18n-aria]')) element.setAttribute('aria-label', t(element.dataset.i18nAria));
   for (const button of document.querySelectorAll('[data-lang]')) button.setAttribute('aria-pressed', String(button.dataset.lang === language));
-  if (submitButton.disabled) submitButton.textContent = t('submitting');
   if (lastResult) render(lastResult.data, lastResult.shareUrl);
   else document.title = t('pageTitle');
   renderHistory();
   if (lastError) showError(lastError);
 }
 
-function errorMessage(error) {
-  return STRINGS[language].errors[error.code] || error.message || t('genericError');
-}
+const errorMessage = error => STRINGS[language].errors[error.code] || t('genericError');
 
 function showError(error) {
   lastError = error;
@@ -64,113 +62,190 @@ function showError(error) {
 }
 function hideError() { lastError = null; errorBox.hidden = true; errorBox.textContent = ''; }
 
-async function loadSong(sourceUrl, updateHistory = true) {
-  hideError();
-  submitButton.disabled = true;
-  submitButton.textContent = t('submitting');
+// One screen at a time: the link form, the search in progress, or the song.
+function show(view) {
+  document.body.dataset.view = view;
+  hero.hidden = view !== 'home';
+  loading.hidden = view !== 'loading';
+  result.hidden = view !== 'result';
+}
+
+const results = new Map();
+let latestRequest = 0;
+
+async function fetchSong(sourceUrl) {
+  if (results.has(sourceUrl)) return results.get(sourceUrl);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT);
   try {
-    const localeCountry = navigator.language.match(/[-_]([A-Za-z]{2})$/)?.[1]?.toLowerCase() || 'us';
-    const response = await fetch(`${API_BASE}/api/resolve?url=${encodeURIComponent(sourceUrl)}&country=${localeCountry}`);
-    const data = await response.json();
-    if (!response.ok) throw Object.assign(new Error(data.error || ''), { code: data.code || 'resolve_failed' });
-    const sharePath = `/s?url=${encodeURIComponent(sourceUrl)}`;
-    const shareUrl = `${PUBLIC_BASE}${sharePath}`;
-    if (updateHistory) history.pushState({}, '', sharePath);
-    input.value = sourceUrl;
-    lastResult = { data, shareUrl };
-    render(data, shareUrl);
-    remember(sourceUrl, data);
-    result.hidden = false;
-    result.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const country = navigator.language.match(/[-_]([A-Za-z]{2})$/)?.[1]?.toLowerCase() || 'us';
+    const response = await fetch(`${API_BASE}/api/resolve?url=${encodeURIComponent(sourceUrl)}&country=${country}`, { signal: controller.signal });
+    // A gateway error page is not JSON; it means the server ran out of time.
+    const data = await response.json().catch(() => ({ code: response.status === 504 ? 'timeout' : 'server_error' }));
+    if (!response.ok || !data.song) throw Object.assign(new Error(data.error || ''), { code: data.code || 'resolve_failed' });
+    results.set(sourceUrl, data);
+    return data;
   } catch (error) {
-    result.hidden = true;
+    if (error.code && typeof error.code === 'string') throw error;
+    throw Object.assign(new Error(error.message), { code: controller.signal.aborted ? 'timeout' : 'network' });
+  } finally { clearTimeout(timer); }
+}
+
+// `address` is 'push' for a new search and 'keep' when the address bar already names the song.
+// `received` is true when the visitor opened a link someone sent: listening comes before sharing.
+async function loadSong(sourceUrl, { address = 'push', received = false } = {}) {
+  const request = ++latestRequest;
+  cancelAutoOpen();
+  hideError();
+  input.value = sourceUrl;
+  document.querySelector('#loading-text').textContent = t('submitting');
+  const slow = setTimeout(() => { document.querySelector('#loading-text').textContent = t('submittingSlow'); }, 6000);
+  show('loading');
+  window.scrollTo(0, 0);
+  try {
+    const data = await fetchSong(sourceUrl);
+    if (request !== latestRequest) return false;
+    const sharePath = `/s?url=${encodeURIComponent(sourceUrl)}`;
+    if (address === 'push') history.pushState({}, '', sharePath);
+    lastResult = { data, shareUrl: `${PUBLIC_BASE}${sharePath}` };
+    const actions = document.querySelector('#share-actions');
+    const listen = result.querySelector('.listen');
+    if (received) listen.after(actions); else listen.before(actions);
+    render(data, lastResult.shareUrl);
+    remember(sourceUrl, data);
+    show('result');
+    document.querySelector('#song-title').focus({ preventScroll: true });
+    native.Haptics?.notification({ type: 'SUCCESS' }).catch(() => {});
+    return true;
+  } catch (error) {
+    if (request !== latestRequest) return false;
     lastResult = null;
-    showError({ code: error.code, message: error.message });
-  } finally {
-    submitButton.disabled = false;
-    submitButton.innerHTML = t('submit');
-  }
+    show('home');
+    showError({ code: error.code });
+    return false;
+  } finally { clearTimeout(slow); }
+}
+
+function goHome() {
+  latestRequest++;
+  cancelAutoOpen();
+  lastResult = null;
+  hideError();
+  input.value = '';
+  document.title = t('pageTitle');
+  show('home');
+  window.scrollTo(0, 0);
+}
+
+async function copyText(text) {
+  if (native.Clipboard) await native.Clipboard.write({ string: text });
+  else await navigator.clipboard.writeText(text);
+}
+
+function coverImage(src, alt = '') {
+  const img = document.createElement('img');
+  img.alt = alt;
+  img.addEventListener('error', () => { img.src = '/icons/app.svg'; img.className = 'placeholder'; }, { once: true });
+  img.src = src || '/icons/app.svg';
+  if (!src) img.className = 'placeholder';
+  return img;
 }
 
 function render(data, shareUrl) {
-  document.title = `${data.song.title} — TuneBridge`;
-  document.querySelector('#song-title').textContent = data.song.title;
-  document.querySelector('#song-artist').textContent = data.song.artist || t('unknownArtist');
+  const { song } = data;
   const isAlbum = data.kind === 'album';
-  // An album shows "ALBUM · 14 songs · 2001"; a song shows its album and duration.
-  const album = isAlbum
-    ? [t('albumLabel'), data.song.trackCount ? t('trackCount')(data.song.trackCount) : '', data.song.year || ''].filter(Boolean).join(' · ')
-    : data.song.album || '';
-  document.querySelector('#song-album').textContent = album;
-  const seconds = !isAlbum && data.song.duration ? Math.round(data.song.duration / 1000) : 0;
-  document.querySelector('#song-duration').textContent = seconds ? `${album ? ' · ' : ''}${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` : '';
-  const artwork = document.querySelector('#artwork');
-  artwork.replaceChildren();
-  if (data.song.artwork) {
-    const img = document.createElement('img');
-    img.src = data.song.artwork;
-    img.alt = t('artworkAlt')(data.song.title);
-    artwork.append(img);
-  } else artwork.textContent = '♫';
-  document.querySelector('#share-url').textContent = shareUrl;
+  document.title = `${song.title} — TuneBridge`;
+  document.querySelector('#song-title').textContent = song.title;
+  document.querySelector('#song-artist').textContent = song.artist || t('unknownArtist');
+  // An album shows "Album · 14 songs · 2001"; a song shows its album and duration.
+  const seconds = !isAlbum && song.duration ? Math.round(song.duration / 1000) : 0;
+  const length = seconds ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` : '';
+  const details = isAlbum ? [t('albumLabel'), song.trackCount ? t('trackCount')(song.trackCount) : '', song.year] : [song.album, length];
+  document.querySelector('#song-details').textContent = details.filter(Boolean).join(' · ');
+  document.querySelector('#artwork').replaceChildren(coverImage(song.artwork, song.artwork ? t('artworkAlt')(song.title) : ''));
+  document.querySelector('#backdrop').replaceChildren(...(song.artwork ? [coverImage(song.artwork)] : []));
+
   const copyButton = document.querySelector('#copy-button');
+  const manualLink = document.querySelector('#share-url');
+  const copyError = document.querySelector('#copy-error');
+  manualLink.value = shareUrl;
+  manualLink.hidden = copyError.hidden = true;
+  copyButton.textContent = t('copy');
   copyButton.onclick = async () => {
     try {
-      await navigator.clipboard.writeText(shareUrl);
+      await copyText(shareUrl);
+      native.Haptics?.impact({ style: 'LIGHT' }).catch(() => {});
       copyButton.textContent = t('copied');
-      setTimeout(() => copyButton.textContent = t('copy'), 2200);
-    } catch { showError('copyFailed'); }
+      setTimeout(() => { copyButton.textContent = t('copy'); }, 2200);
+    } catch {
+      copyError.textContent = t('copyFailed');
+      manualLink.hidden = copyError.hidden = false;
+      manualLink.select();
+    }
   };
-  const nativeShare = document.querySelector('#native-share-button');
-  nativeShare.hidden = !navigator.share;
-  nativeShare.onclick = () => navigator.share({ title: data.song.title, text: `${data.song.title} — ${data.song.artist}`, url: shareUrl }).catch(() => {});
-  const list = document.querySelector('#platform-list');
-  list.replaceChildren();
+  const shareButton = document.querySelector('#native-share-button');
+  const payload = { title: song.title, text: [song.title, song.artist].filter(Boolean).join(' — '), url: shareUrl };
+  shareButton.hidden = !native.Share && !navigator.share;
+  copyButton.classList.toggle('primary', shareButton.hidden);
+  // Closing the share sheet rejects too; that is not an error.
+  shareButton.onclick = () => (native.Share ? native.Share.share(payload) : navigator.share(payload)).catch(() => {});
+
   // The visitor's remembered app comes first, then exact links, then closest matches, then searches.
   const preferred = storage.get(PREFERRED_KEY);
   const kind = platform => platform.match || (platform.exact ? 'exact' : 'search');
-  const rank = platform => (platform.id === preferred && platform.exact ? 0 : { exact: 1, close: 2, search: 3 }[kind(platform)]);
-  for (const platform of [...data.platforms].sort((a, b) => rank(a) - rank(b))) {
-    const item = document.createElement('a');
-    item.className = 'platform';
-    item.href = platform.url;
-    // In the mobile app a same-window link lets the phone hand it to Spotify, YouTube and the rest.
-    if (!CONFIG.app) {
-      item.target = '_blank';
-      item.rel = 'noopener noreferrer';
-    }
-    // With "open in the app I pick" ticked, the tapped platform becomes the default for shared links.
-    item.addEventListener('click', () => { if (rememberChoice.checked) storage.set(PREFERRED_KEY, platform.id); });
-    const mark = document.createElement('span');
-    mark.className = 'platform-mark';
-    mark.style.background = platform.color;
-    const logo = document.createElement('img');
-    logo.src = platform.icon;
-    logo.alt = '';
-    mark.append(logo);
-    const details = document.createElement('span');
-    details.className = 'platform-details';
-    const name = document.createElement('span');
-    name.className = 'platform-name';
-    name.textContent = platform.name;
-    if (rank(platform) === 0) item.classList.add('platform-preferred');
-    if (kind(platform) === 'close') item.classList.add('platform-close');
-    const state = document.createElement('span');
-    state.className = 'platform-state';
-    // A closest match names what it found, so the listener can tell whether it is the right song.
-    const closeName = [platform.matchTitle, platform.matchArtist].filter(Boolean).join(' — ');
-    const status = { exact: t(isAlbum ? 'openAlbum' : 'openDirect'), close: [t('closeMatch'), closeName].filter(Boolean).join(': '), search: t('searchPlatform') }[kind(platform)];
-    state.textContent = [rank(platform) === 0 ? t('preferred') : '', status].filter(Boolean).join(' · ');
-    details.append(name, state);
-    const arrow = document.createElement('span');
-    arrow.className = 'platform-arrow';
-    arrow.textContent = '↗';
-    item.append(mark, details, arrow);
-    list.append(item);
-  }
+  const isPreferred = platform => platform.id === preferred && platform.exact;
+  const rank = platform => (isPreferred(platform) ? 0 : { exact: 1, close: 2, search: 3 }[kind(platform)]);
+  const sorted = [...data.platforms].sort((a, b) => rank(a) - rank(b));
+  document.querySelector('#platform-list').replaceChildren(...sorted.map(platform => platformRow(platform, kind(platform), isPreferred(platform))));
+  document.querySelector('#close-note').hidden = !sorted.some(platform => kind(platform) === 'close');
 }
 
-for (const button of document.querySelectorAll('[data-lang]')) button.addEventListener('click', () => applyLanguage(button.dataset.lang));
+function platformRow(platform, kind, isPreferred) {
+  const item = document.createElement('a');
+  item.className = `platform platform-${kind}`;
+  item.classList.toggle('platform-preferred', isPreferred);
+  item.href = platform.url;
+  // In the mobile app a same-window link lets the phone hand it to Spotify, YouTube and the rest.
+  if (!CONFIG.app) {
+    item.target = '_blank';
+    item.rel = 'noopener noreferrer';
+  }
+  // With "Remember my app" on, the tapped platform becomes the default for shared links.
+  item.addEventListener('click', () => {
+    cancelAutoOpen();
+    if (rememberChoice.checked) storage.set(PREFERRED_KEY, platform.id);
+  });
+  const mark = document.createElement('span');
+  mark.className = 'platform-mark';
+  mark.style.background = platform.color;
+  const logo = document.createElement('img');
+  logo.src = platform.icon;
+  logo.alt = '';
+  mark.append(logo);
+  const details = document.createElement('span');
+  details.className = 'platform-details';
+  const name = document.createElement('span');
+  name.className = 'platform-name';
+  name.textContent = platform.name;
+  details.append(name);
+  // A closest match names what it found, so the listener can tell whether it is the right song.
+  const closeName = [platform.matchTitle, platform.matchArtist].filter(Boolean).join(' — ');
+  const status = { exact: isPreferred ? t('preferred') : '', close: [t('closeMatch'), closeName].filter(Boolean).join(': '), search: t('searchPlatform') }[kind];
+  if (status) {
+    const state = document.createElement('span');
+    state.className = 'platform-state';
+    state.textContent = status;
+    details.append(state);
+  }
+  const action = document.createElement('span');
+  action.className = 'platform-action';
+  action.textContent = t(kind === 'search' ? 'searchAction' : 'open');
+  item.append(mark, details, action);
+  return item;
+}
+
+for (const button of document.querySelectorAll('[data-lang]')) button.addEventListener('click', () => { storage.set(LANGUAGE_KEY, button.dataset.lang); applyLanguage(button.dataset.lang); });
+
 // A shared link opens straight in the visitor's remembered app, with a moment to change their mind.
 function startAutoOpen(data) {
   const preferred = storage.get(PREFERRED_KEY);
@@ -180,10 +255,11 @@ function startAutoOpen(data) {
   text.textContent = t('autoOpening')(platform.name);
   autoOpen.hidden = false;
   clearTimeout(autoOpenTimer);
-  autoOpenTimer = setTimeout(() => { location.href = platform.url; }, 1800);
+  autoOpenTimer = setTimeout(() => { autoOpen.hidden = true; location.href = platform.url; }, 1800);
 }
 
-document.querySelector('#auto-open-cancel').addEventListener('click', () => { clearTimeout(autoOpenTimer); autoOpen.hidden = true; });
+function cancelAutoOpen() { clearTimeout(autoOpenTimer); autoOpen.hidden = true; }
+document.querySelector('#auto-open-cancel').addEventListener('click', cancelAutoOpen);
 rememberChoice.checked = Boolean(storage.get(PREFERRED_KEY));
 rememberChoice.addEventListener('change', () => { if (!rememberChoice.checked) storage.remove(PREFERRED_KEY); });
 
@@ -203,18 +279,13 @@ installButton.addEventListener('click', async () => {
 window.addEventListener('appinstalled', () => { installButton.hidden = true; });
 if ('serviceWorker' in navigator && !CONFIG.app) navigator.serviceWorker.register('/sw.js').catch(() => {});
 
-// "Search new song": back to an empty link field, ready for the next paste.
-document.querySelector('#new-search-button').addEventListener('click', () => {
-  clearTimeout(autoOpenTimer);
-  autoOpen.hidden = true;
-  result.hidden = true;
-  lastResult = null;
-  hideError();
-  input.value = '';
-  document.title = t('pageTitle');
-  history.pushState({}, '', '/');
-  window.scrollTo({ top: 0, behavior: 'smooth' });
-  input.focus({ preventScroll: true });
+// "New song": back to an empty link field, ready for the next paste.
+document.querySelector('#new-search-button').addEventListener('click', () => { goHome(); history.pushState({}, '', '/'); });
+
+// The phone's back gesture and the browser's Back button move between the form and the songs looked up.
+window.addEventListener('popstate', () => {
+  const link = new URLSearchParams(location.search).get('url');
+  if (link) loadSong(link, { address: 'keep' }); else goHome();
 });
 
 // Search history is opt-in and stays in this browser. Deleting everything (or switching saving off,
@@ -276,12 +347,7 @@ function renderHistory() {
     }
     const art = document.createElement('span');
     art.className = 'history-art';
-    if (entry.artwork) {
-      const img = document.createElement('img');
-      img.src = entry.artwork;
-      img.alt = '';
-      art.append(img);
-    } else art.textContent = '♫';
+    art.append(coverImage(entry.artwork));
     const text = document.createElement('span');
     text.className = 'history-text';
     const title = document.createElement('b');
@@ -291,7 +357,7 @@ function renderHistory() {
     text.append(title, artist);
     button.append(art, text);
     button.addEventListener('click', () => {
-      if (!selecting) { input.value = entry.url; loadSong(entry.url); return; }
+      if (!selecting) { loadSong(entry.url); return; }
       if (selected.has(entry.url)) selected.delete(entry.url); else selected.add(entry.url);
       renderHistory();
     });
@@ -318,42 +384,53 @@ historyDeleteAll.addEventListener('click', () => {
   renderHistory();
 });
 
+// The song a pasted, typed or opened link stands for; a TuneBridge link stands for the song inside it.
+const songLink = value => { const link = typedLink(value); return link && (bridgeLink(link, PUBLIC_BASE) || link); };
+
 // For a link someone sent in WhatsApp and the like: copy it, open TuneBridge, one tap.
 const pasteButton = document.querySelector('#paste-button');
-pasteButton.hidden = !navigator.clipboard?.readText;
+pasteButton.hidden = !native.Clipboard && !navigator.clipboard?.readText;
 pasteButton.addEventListener('click', async () => {
-  try {
-    const link = sharedLink(new URLSearchParams({ text: await navigator.clipboard.readText() }));
-    if (!link) return showError('shareNoLink');
-    input.value = link;
-    loadSong(link);
-  } catch { input.focus(); }
+  let text;
+  try { text = native.Clipboard ? (await native.Clipboard.read()).value : await navigator.clipboard.readText(); }
+  catch { input.focus(); return; }
+  const link = songLink(text);
+  if (link) loadSong(link); else showError('shareNoLink');
 });
 
 // Runs after every declaration above: applying the language also draws the history list.
-applyLanguage(storedLanguage() || 'en');
-form.addEventListener('submit', event => { event.preventDefault(); loadSong(input.value.trim()); });
+if (CONFIG.app) document.querySelector('#step-one').dataset.i18n = 'step1App';
+applyLanguage(initialLanguage(LANGUAGES, storage.get(LANGUAGE_KEY), navigator.languages));
+form.addEventListener('submit', event => {
+  event.preventDefault();
+  input.blur();
+  const link = songLink(input.value);
+  if (link) loadSong(link); else showError({ code: 'invalid_url' });
+});
 
-// Mobile app: tunebridge://share?url=… (from the iPhone shortcut or a link) opens that song.
-const appPlugin = window.Capacitor?.Plugins?.App;
-if (CONFIG.app && appPlugin) {
+const openReceived = (link, address) => loadSong(link, { address, received: true }).then(loaded => { if (loaded) startAutoOpen(lastResult.data); });
+
+// Mobile app: tunebridge://share?url=… (Shortcuts) builds a link to send; https://<site>/s?url=… (a TuneBridge
+// link tapped on the phone) is a song someone sent.
+if (native.App) {
+  let opened = null;
   const openAppUrl = value => {
-    let parsed;
-    try { parsed = new URL(value); } catch { return; }
-    if (parsed.protocol !== 'tunebridge:') return;
-    const link = sharedLink(parsed.searchParams);
-    if (link) { input.value = link; loadSong(link); }
+    const link = bridgeLink(value, PUBLIC_BASE);
+    // A cold start reports the same address twice: as the launch URL and as an event.
+    if (!link || (opened?.value === value && Date.now() - opened.at < 3000)) return;
+    opened = { value, at: Date.now() };
+    if (value.startsWith('tunebridge:') || new URL(value).pathname === '/share') loadSong(link); else openReceived(link, 'push');
   };
-  appPlugin.addListener('appUrlOpen', event => openAppUrl(event.url));
-  appPlugin.getLaunchUrl().then(launch => launch?.url && openAppUrl(launch.url)).catch(() => {});
+  native.App.addListener('appUrlOpen', event => openAppUrl(event.url));
+  native.App.getLaunchUrl().then(launch => launch?.url && openAppUrl(launch.url)).catch(() => {});
 }
+
 const params = new URLSearchParams(location.search);
 // /share on the website; ?share=1 inside the mobile app, which serves only its own files.
 if (location.pathname === '/share' || params.has('share')) {
   // Opened from the phone's Share menu: this is the sender, so build the share page instead of auto-opening.
-  const link = sharedLink(params);
-  if (link) loadSong(link, false).then(() => history.replaceState({}, '', `/s?url=${encodeURIComponent(link)}`));
-  else { history.replaceState({}, '', '/'); showError('shareNoLink'); }
-} else if (params.get('url')) {
-  loadSong(params.get('url'), false).then(() => { if (lastResult) startAutoOpen(lastResult.data); });
-}
+  const shared = sharedLink(params);
+  const link = shared && (bridgeLink(shared, PUBLIC_BASE) || shared);
+  history.replaceState({}, '', link ? `/s?url=${encodeURIComponent(link)}` : '/');
+  if (link) loadSong(link, { address: 'keep' }); else showError('shareNoLink');
+} else if (params.get('url')) openReceived(params.get('url'), 'keep');

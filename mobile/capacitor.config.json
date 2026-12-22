@@ -2,7 +2,18 @@
   "appId": "com.tunebridgeapp.app",
   "appName": "TuneBridge",
   "webDir": "www",
-  "backgroundColor": "#0b0c12",
-  "android": { "backgroundColor": "#0b0c12" },
-  "ios": { "backgroundColor": "#0b0c12", "contentInset": "always" }
+  "backgroundColor": "#0d0b12",
+  "plugins": {
+    "SystemBars": {
+      "style": "DARK",
+      "initialViewportFitValueHint": "cover"
+    }
+  },
+  "android": {
+    "backgroundColor": "#0d0b12"
+  },
+  "ios": {
+    "backgroundColor": "#0d0b12",
+    "contentInset": "never"
+  }
 }
