@@ -1,5 +1,5 @@
 import { UserError, PLATFORMS, parseMusicUrl, splitArtistTitle, spelledMatch, versionTags, isShortMusicLink, confidentMatch, selectUniqueTitleArtist, searchLinks, normalize, sameTrackTitle, sameAlbumTitle, artistsOverlap, compactName, cleanTrackUrl, youtubeUrl, titleVariants, matchScore } from './lib.js';
-import { fetchJson, followRedirects } from './http.js';
+import { fetchJson, followRedirects, within, timeBudget, SEARCH_BUDGET, TOTAL_BUDGET } from './http.js';
 import { lookupSpotifyRecording, lookupIsrcRecording } from './musicbrainz.js';
 import { artworkSignature, artworkSimilarity, selectArtworkCandidate } from './artwork.js';
 import { spotifyMetadata, searchSpotify, searchSpotifyKeyless, spotifyCatalogTracks } from './spotify.js';
@@ -273,7 +273,7 @@ const acceptsTrackUrl = url => { try { parseMusicUrl(url); return true; } catch 
 // searched for that song by its real artist and name. The same recording counts as exact; a remix, live take
 // or excerpt of it makes every match the closest result. Returns that closest score, or 0.
 async function identify(song, country, record, { official = false } = {}) {
-  const known = await identifyUpload({ title: song.rawTitle, channel: song.channel, duration: song.duration, official }, country).catch(() => null);
+  const known = await within(identifyUpload({ title: song.rawTitle, channel: song.channel, duration: song.duration, official }, country).catch(() => null), 9000);
   if (!known && official) return null;
   if (!known) {
     // Unknown song: search with the title's own words, never with the uploader's channel name.
@@ -293,7 +293,7 @@ async function identify(song, country, record, { official = false } = {}) {
 }
 
 // Every platform's search for the song; a catalog release found on the way corrects a video's name and length.
-async function searchPlatforms(song, country, exact, record) {
+async function searchPlatforms(song, country, exact, record, budget) {
   if (!song.artist) return;
   const guessedDuration = !song.durationReliable;
   // Two phrasings: uploads are usually titled "Artist - Title", Topic uploads just "Title".
@@ -308,7 +308,7 @@ async function searchPlatforms(song, country, exact, record) {
     soundcloud: () => findSoundcloud(song)
   };
   const tasks = Object.entries(searches).filter(([platform]) => !exact[platform]);
-  const results = await Promise.allSettled(tasks.map(([, find]) => find()));
+  const results = await Promise.allSettled(tasks.map(([, find]) => within(find(), budget.left(SEARCH_BUDGET, 3000))));
   const found = {};
   results.forEach((result, i) => {
     if (result.status !== 'fulfilled' || !result.value?.url) return;
@@ -341,6 +341,7 @@ async function searchPlatforms(song, country, exact, record) {
 }
 
 export async function resolveMusicUrl(rawUrl, country = 'us') {
+  const budget = timeBudget();
   const source = isShortMusicLink(rawUrl) ? await followRedirects(String(rawUrl).trim(), acceptsTrackUrl) : rawUrl;
   const input = parseMusicUrl(source);
   if (input.kind === 'album') return resolveAlbum(input, country);
@@ -361,7 +362,7 @@ export async function resolveMusicUrl(rawUrl, country = 'us') {
   if (song.unofficial) closeOnly = await identify(song, country, record);
 
   const [mapping, odesli] = await Promise.all([
-    input.platform === 'spotify' ? lookupSpotifyRecording(input, song.title, country).catch(() => null) : null,
+    input.platform === 'spotify' ? within(lookupSpotifyRecording(input, song.title, country).catch(() => null), 6000) : null,
     fetchOdesli(input.url, country).catch(() => null)
   ]);
   if (!song.artist && mapping?.artist) song.artist = mapping.artist;
@@ -386,7 +387,7 @@ export async function resolveMusicUrl(rawUrl, country = 'us') {
   song.titleVariants = [...new Set([...(song.titleVariants || []), ...titleVariants(song.title, song.artist)])];
 
   const knownIsrc = song.isrc;
-  await searchPlatforms(song, country, exact, record);
+  await searchPlatforms(song, country, exact, record, budget);
   // A video titled its own way ("BTS (방탄소년단) 'Dynamite' @ America's Got Talent") that no catalog recognised:
   // identify the song from the words of its title, as for someone else's upload, and search again.
   if (song.rawTitle && !song.identified && !['apple', 'deezer', 'spotify'].some(platform => exact[platform] || close[platform])) {
@@ -394,18 +395,18 @@ export async function resolveMusicUrl(rawUrl, country = 'us') {
     if (level !== null) {
       closeOnly = level;
       song.titleVariants = titleVariants(song.title, song.artist);
-      await searchPlatforms(song, country, exact, record);
+      await searchPlatforms(song, country, exact, record, budget);
     }
   }
 
   if (song.isrc && PLATFORMS.some(platform => !exact[platform.id])) {
-    const fromIsrc = await lookupIsrcRecording(song.isrc, song, country).catch(() => null);
+    const fromIsrc = await within(lookupIsrcRecording(song.isrc, song, country).catch(() => null), budget.left(TOTAL_BUDGET));
     add(fromIsrc?.links);
   }
   // The catalog searches above ran without this ISRC; retry the ISRC-capable catalogs once.
   if (song.isrc && song.isrc !== knownIsrc) {
-    if (!exact.deezer) record('deezer', await findDeezer(song).catch(() => null));
-    if (!exact.spotify) record('spotify', await findSpotify(song).catch(() => null));
+    if (!exact.deezer) record('deezer', await within(findDeezer(song).catch(() => null), budget.left(TOTAL_BUDGET)));
+    if (!exact.spotify) record('spotify', await within(findSpotify(song).catch(() => null), budget.left(TOTAL_BUDGET)));
   }
   for (const platform of Object.keys(close)) if (exact[platform]) delete close[platform];
 

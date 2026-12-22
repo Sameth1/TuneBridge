@@ -2,13 +2,17 @@ import { normalize, parseMusicUrl, confidentMatch, youtubeAlbumUrl, compactName 
 
 let queue = Promise.resolve();
 let lastRequest = 0;
+// Two timeouts in a row mean MusicBrainz is overloaded: skip it for a minute instead of queueing more waits.
+let timeouts = 0;
+let pausedUntil = 0;
 
 async function getMusicBrainz(url) {
   const task = queue.then(async () => {
+    if (Date.now() < pausedUntil) throw new Error('MusicBrainz is not answering');
     const wait = Math.max(0, lastRequest + 1100 - Date.now());
     if (wait) await new Promise(resolve => setTimeout(resolve, wait));
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 7000);
+    const timeout = setTimeout(() => controller.abort(), 5000);
     try {
       const contact = process.env.MUSICBRAINZ_CONTACT || process.env.PUBLIC_BASE_URL || 'http://localhost:3000';
       for (let attempt = 0; attempt < 2; attempt++) {
@@ -16,11 +20,15 @@ async function getMusicBrainz(url) {
         if (retryWait) await new Promise(resolve => setTimeout(resolve, retryWait));
         lastRequest = Date.now();
         const response = await fetch(url, { headers: { 'User-Agent': `TuneBridge/0.1 (${contact})`, Accept: 'application/json' }, signal: controller.signal });
+        timeouts = 0;
         if (response.status === 404) return null;
         if ((response.status === 503 || response.status === 429) && attempt === 0) continue;
         if (!response.ok) throw new Error(`MusicBrainz HTTP ${response.status}`);
         return response.json();
       }
+    } catch (error) {
+      if (error.name === 'AbortError' && ++timeouts >= 2) { timeouts = 0; pausedUntil = Date.now() + 60_000; }
+      throw error;
     } finally { clearTimeout(timeout); }
   });
   queue = task.catch(() => {});

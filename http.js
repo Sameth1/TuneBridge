@@ -15,6 +15,23 @@ async function request(url, options = {}) {
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const transient = error => /HTTP (403|429|5\d\d)$/.test(error.message) || error instanceof SyntaxError;
 
+// The result, or null when it takes longer than `ms`; the work itself is not stopped.
+export async function within(promise, ms) {
+  let timer;
+  const late = new Promise(resolve => { timer = setTimeout(resolve, Math.max(0, ms), null); });
+  try { return await Promise.race([promise, late]); } finally { clearTimeout(timer); }
+}
+
+// One slow catalog must not hold up the answer (the host stops a request after 30 s). Each lookup has a shared
+// budget: a platform still searching when it runs out is shown with a search link.
+export const SEARCH_BUDGET = 13_000;
+export const TOTAL_BUDGET = 17_000;
+export function timeBudget() {
+  const start = Date.now();
+  // Late stages still get `least` ms, so a slow first step does not leave every platform empty.
+  return { left: (total, least = 0) => Math.max(least, start + total - Date.now()) };
+}
+
 // `retry: true` repeats a request up to twice after a rate limit, a server error, a bot-check 403
 // or an HTML page where JSON was expected; catalogs such as Deezer do this intermittently.
 async function withRetry(url, options) {

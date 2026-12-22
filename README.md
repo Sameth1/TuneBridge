@@ -149,6 +149,7 @@ api/                Vercel function entry
 ## Current limitations
 
 - User playlists are not accepted.
+- A lookup stops searching after about 13 seconds and answers within about 17; a platform whose catalog was too slow is shown with a search link and looked up again after five minutes.
 - YouTube and YouTube Music album pages are found only through MusicBrainz, a YouTube album input, or YouTube Music's own search; from some server IPs YouTube Music search returns no songs or albums, and then those two platforms fall back to search links for albums.
 - SoundCloud only links to label-distributed tracks or the artist's own account, so re-uploads show a search link instead.
 - Spotify oEmbed does not supply all track fields. When MusicBrainz and artwork matching both fail, artist and direct destinations may remain unknown.

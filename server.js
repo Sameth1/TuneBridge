@@ -32,11 +32,12 @@ export function wantsPreview(headers) {
   return headers['sec-fetch-dest'] !== 'document';
 }
 
+const isComplete = data => data.platforms.every(platform => platform.match !== 'search');
+
 // A complete answer may be shared from the CDN for an hour, one with missing platforms for five minutes.
 function resolveCaching(data) {
   if (!data.song.artist) return 'no-store';
-  const complete = data.platforms.every(platform => platform.match !== 'search');
-  return `public, max-age=0, s-maxage=${complete ? 3600 : 300}`;
+  return `public, max-age=0, s-maxage=${isComplete(data) ? 3600 : 300}`;
 }
 
 async function cachedResolve(source, country = 'us') {
@@ -49,6 +50,8 @@ async function cachedResolve(source, country = 'us') {
   try {
     const result = await value;
     if (!result.song.artist) cache.set(key, { value: Promise.resolve(result), until: Date.now() + 15_000 });
+    // A platform may be missing only because its catalog was slow: look again soon.
+    else if (!isComplete(result)) cache.set(key, { value: Promise.resolve(result), until: Date.now() + 5 * 60_000 });
     return result;
   } catch (error) { cache.delete(key); throw error; }
 }

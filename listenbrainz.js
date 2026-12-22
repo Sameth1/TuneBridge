@@ -8,10 +8,19 @@ const SERVICES = {
   soundcloud: ['soundcloud-id-from-metadata', 'soundcloud_track_ids']
 };
 
+// It is a lab service that is sometimes down: after a timeout it is skipped for a while instead of waited for again.
+const TIMEOUT = 3000;
+const PAUSE = 5 * 60_000;
+let pausedUntil = 0;
+
 async function lookup(service, artist, title) {
   const [endpoint, key] = SERVICES[service];
   const params = new URLSearchParams({ artist_name: artist, release_name: '', track_name: title });
-  const data = await fetchJson(`https://labs.api.listenbrainz.org/${endpoint}/json?${params}`, { retry: true });
+  if (Date.now() < pausedUntil) return [];
+  const data = await fetchJson(`https://labs.api.listenbrainz.org/${endpoint}/json?${params}`, { retry: true, timeout: TIMEOUT }).catch(error => {
+    if (error.name === 'AbortError') pausedUntil = Date.now() + PAUSE;
+    throw error;
+  });
   return data?.[0]?.[key] || [];
 }
 
