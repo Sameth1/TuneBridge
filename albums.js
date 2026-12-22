@@ -1,5 +1,5 @@
 import { UserError, PLATFORMS, albumMatch, sameAlbumTitle, sameTrackTitle, artistsOverlap, normalize, searchLinks, youtubeAlbumUrl, titleSimilarity } from './lib.js';
-import { fetchJson, fetchText } from './http.js';
+import { fetchJson, fetchText, within, timeBudget, SEARCH_BUDGET } from './http.js';
 import { itunesLookup, itunesSearch, appleAlbum, parseApplePage } from './apple.js';
 import { spotifyAlbumById, spotifyAlbumIdOfTrack, searchSpotifyKeyless, searchSpotifyAlbums } from './spotify.js';
 import { youtubeAlbumMetadata, youtubeMusicAlbumOfVideo, searchYoutubeVideos, searchYoutubeMusic } from './youtube.js';
@@ -139,6 +139,7 @@ async function findYoutubeMusicAlbum(album, country) {
 const findSoundcloudAlbum = async album => pickAlbum(album, await searchSoundcloudAlbums(albumQuery(album)));
 
 export async function resolveAlbum(input, country = 'us') {
+  const budget = timeBudget();
   const album = await albumMetadata(input, country);
   if (!album?.title) throw new UserError('album_not_found', 'This album could not be found.');
   album.tracks ||= [];
@@ -162,7 +163,7 @@ export async function resolveAlbum(input, country = 'us') {
       if (!album.tracks.length) album.tracks = deezer.tracks;
     }
   }
-  if (album.upc) add(await lookupReleaseByBarcode(album.upc, country).catch(() => ({})));
+  if (album.upc) add(await within(lookupReleaseByBarcode(album.upc, country).catch(() => ({})), 6000));
 
   const searches = {
     apple: () => findAppleAlbum(album, country),
@@ -171,7 +172,7 @@ export async function resolveAlbum(input, country = 'us') {
     soundcloud: () => findSoundcloudAlbum(album)
   };
   const tasks = Object.entries(searches).filter(([platform]) => !exact[platform] && !close[platform]);
-  const results = await Promise.allSettled(tasks.map(([, find]) => find()));
+  const results = await Promise.allSettled(tasks.map(([, find]) => within(find(), budget.left(SEARCH_BUDGET + 2000, 3000))));
   results.forEach((result, i) => {
     if (result.status !== 'fulfilled' || !result.value?.url) return;
     if (result.value.close) close[tasks[i][0]] = result.value;
